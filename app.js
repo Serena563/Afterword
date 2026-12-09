@@ -1,8 +1,8 @@
 /* Afterword — nieuwsbriefplanner voor Serena Nova
-   Versie 2026-12-09b */
+   Versie 2026-12-09c */
 'use strict';
 
-const VERSION = '2026-12-09b';
+const VERSION = '2026-12-09c';
 const DATA_KEY = 'afterword-data-v1';
 const LOCAL_KEY = 'afterword-local-v1';
 const DBX_FILE = '/afterword.json';
@@ -89,6 +89,7 @@ function saveLocal() { try { localStorage.setItem(LOCAL_KEY, JSON.stringify(loca
 function save() {
   try { localStorage.setItem(DATA_KEY, JSON.stringify(data)); } catch (e) { toast('Opslaan lukte niet'); }
   scheduleSync();
+  schedulePushSync();
 }
 let saveTimer;
 function saveSoon() { clearTimeout(saveTimer); saveTimer = setTimeout(save, 500); }
@@ -111,7 +112,7 @@ const prepStart = (n) => n.date ? addDays(n.date, -(Number(n.prepDays) || 0)) : 
 const view = {
   tab: 'planning', detail: null, from: 'planning', month: todayStr().slice(0, 7),
   ideaType: null, newIdeaType: null, editIdea: null, surprise: null,
-  previewId: null, confirm: null, newIdeaText: '', pickIdeas: false, sync: { state: 'idle', msg: '' }, dbxCode: false
+  previewId: null, push: null, confirm: null, newIdeaText: '', pickIdeas: false, sync: { state: 'idle', msg: '' }, dbxCode: false
 };
 
 function go(tab) { view.tab = tab; view.detail = null; view.confirm = null; view.editIdea = null; render(); window.scrollTo(0, 0); }
@@ -254,11 +255,7 @@ function detailScreen(n) {
         <div class="field"><span class="label">Voorbereiden</span><div class="stepper"><button class="iconbtn" data-action="prep" data-dir="-1" data-id="${n.id}" aria-label="Een dag minder">−</button><span class="val">${n.prepDays} ${Number(n.prepDays) === 1 ? 'dag' : 'dagen'}</span><button class="iconbtn" data-action="prep" data-dir="1" data-id="${n.id}" aria-label="Een dag meer">+</button></div></div>
       </div>
       ${n.date ? `<p class="help">Beginnen op ${fmtLong(ps)}, verzenden op ${fmtLong(n.date)}.</p>
-        <div class="field"><span class="label">In je Google Agenda zetten</span><div class="btns">
-          ${ps !== n.date ? `<a class="btn ghost" href="${gcalUrl(n, 'prep')}" target="_blank" rel="noopener">${ICON.bell}Begindag</a>` : ''}
-          <a class="btn ghost" href="${gcalUrl(n, 'send')}" target="_blank" rel="noopener">${ICON.bell}Verzenddag</a></div>
-          <p class="help">Elke knop opent Google Agenda met de afspraak al ingevuld, om 9:00. Tik daar op Opslaan. Verander je later de datum, pas de afspraak dan ook in je agenda aan.</p>
-          <div><button class="linkbtn" data-action="ics" data-id="${n.id}">Of als agendabestand (.ics)</button></div></div>` : '<p class="help">Kies een datum, dan kun je herinneringen in je agenda zetten.</p>'}
+        ${notifyHelp(n)}` : '<p class="help">Kies een datum, dan krijg je op tijd een seintje.</p>'}
 
       <hr class="sep">
       <div class="field"><label for="f-subject">Onderwerpregel</label><input id="f-subject" class="input" data-bind="nl:${n.id}:subject" value="${esc(n.subject)}" autocomplete="off"></div>
@@ -397,6 +394,7 @@ function settingsScreen() {
   return `<div class="screen"><div class="detail-top"><button class="iconbtn" data-action="tab" data-tab="planning" aria-label="Terug">${ICON.back}</button><span></span></div>
     ${topHtml('Instellingen')}<main class="content">
     <section class="card"><h3>Dropbox</h3>${dbx}</section>
+    ${pushCardHtml()}
     <section class="card"><h3>Back-up</h3><p class="help">Een los bestand met alles erin. Handig als extra zekerheid.</p>
       <div class="btns"><button class="btn ghost" data-action="export">Download back-up</button><label class="btn ghost" for="import-file">Zet back-up terug</label><input id="import-file" type="file" accept="application/json,.json" class="sr"></div></section>
     <p class="help" style="text-align:center">Afterword · versie ${VERSION}</p>
@@ -419,59 +417,6 @@ function surprise() {
   if (pool.length > 1) while (pick === view.surprise) pick = pool[Math.floor(Math.random() * pool.length)];
   view.surprise = pick;
   render();
-}
-
-function icsText(n) {
-  const icsEsc = (s) => String(s).replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\n/g, '\\n');
-  const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '');
-  const d = (s) => s.replace(/-/g, '');
-  const title = n.title || 'nieuwsbrief';
-  const ev = (key, day, summary, desc) => [
-    'BEGIN:VEVENT', `UID:${n.id}-${key}@afterword`, `DTSTAMP:${stamp}`,
-    `DTSTART;VALUE=DATE:${d(day)}`, `DTEND;VALUE=DATE:${d(addDays(day, 1))}`,
-    `SUMMARY:${icsEsc(summary)}`, `DESCRIPTION:${icsEsc(desc)}`, 'TRANSP:TRANSPARENT',
-    'BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${icsEsc(summary)}`, 'TRIGGER:PT9H', 'END:VALARM',
-    'END:VEVENT'];
-  const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Afterword//Serena Nova//NL', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH'];
-  const ps = prepStart(n);
-  if (ps !== n.date) lines.push(...ev('prep', ps, `Begin aan nieuwsbrief: ${title}`, `Verzenden op ${fmtLong(n.date)}.`));
-  lines.push(...ev('send', n.date, `Nieuwsbrief versturen: ${title}`, 'Vandaag gaat hij de deur uit.'));
-  lines.push('END:VCALENDAR');
-  return lines.join('\r\n');
-}
-
-function gcalUrl(n, key) {
-  const day = key === 'prep' ? prepStart(n) : n.date;
-  const d = day.replace(/-/g, '');
-  const title = n.title || 'nieuwsbrief';
-  const text = key === 'prep' ? `Begin aan nieuwsbrief: ${title}` : `Nieuwsbrief versturen: ${title}`;
-  const details = key === 'prep' ? `Verzenden op ${fmtLong(n.date)}. (Afterword)` : 'Vandaag gaat hij de deur uit. (Afterword)';
-  const q = new URLSearchParams({ action: 'TEMPLATE', text, dates: `${d}T090000/${d}T093000`, ctz: 'Europe/Amsterdam', details });
-  return 'https://calendar.google.com/calendar/render?' + q.toString();
-}
-
-async function downloadIcs(n) {
-  const ics = icsText(n);
-  const name = `afterword-${(n.title || 'nieuwsbrief').toLowerCase().replace(/[^a-z0-9]+/g, '-')}.ics`;
-  try {
-    const file = new File([ics], name, { type: 'text/calendar' });
-    if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file] }); return; }
-  } catch (e) { if (e && e.name === 'AbortError') return; }
-  return downloadIcsOld(n);
-}
-
-function downloadIcsOld(n) {
-  const ics = icsText(n);
-  const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-  if (isIOS) {
-    window.location.href = 'data:text/calendar;charset=utf-8,' + encodeURIComponent(ics);
-  } else {
-    const url = URL.createObjectURL(new Blob([ics], { type: 'text/calendar' }));
-    const a = document.createElement('a');
-    a.href = url; a.download = `afterword-${(n.title || 'nieuwsbrief').toLowerCase().replace(/[^a-z0-9]+/g, '-')}.ics`;
-    document.body.appendChild(a); a.click(); a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 2000);
-  }
 }
 
 async function copyHtml() {
@@ -608,6 +553,7 @@ async function syncNow() {
       if (!up.ok) throw new Error('Uploaden lukte niet (' + up.status + ').');
     }
     local.lastSync = now(); saveLocal();
+    if (changedLocal) schedulePushSync();
     view.sync = { state: 'ok', msg: '' };
     if (changedLocal && !isTyping()) render();
     else if (view.tab === 'instellingen' && !view.detail) render();
@@ -620,6 +566,107 @@ async function syncNow() {
   }
 }
 function isTyping() { const a = document.activeElement; return a && (a.tagName === 'TEXTAREA' || (a.tagName === 'INPUT' && a.type !== 'button')); }
+
+
+/* ---------- Meldingen (eigen Afterword-Worker) ---------- */
+const pushSupported = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+const pushBase = () => (local.pushUrl || '').trim().replace(/\/+$/, '');
+
+function notifyHelp(n) {
+  const ps = prepStart(n);
+  const when = ps !== n.date && n.status !== 'klaar'
+    ? `Je krijgt om 9:00 een seintje op ${fmtLong(ps)} om te beginnen, en op de verzenddag.`
+    : 'Je krijgt om 9:00 een seintje op de verzenddag.';
+  return local.pushOn
+    ? `<p class="help">${ICON.bell.replace('<svg', '<svg style="width:16px;height:16px;vertical-align:-3px;margin-right:4px"')}${when}</p>`
+    : `<p class="help">Wil je hier een seintje voor krijgen? <button class="linkbtn" style="padding:0;min-height:0" data-action="tab" data-tab="instellingen">Zet meldingen aan</button></p>`;
+}
+
+function pushCardHtml() {
+  const s = view.push || {};
+  let inner;
+  if (!pushSupported()) {
+    inner = `<p class="help">Meldingen werken alleen als je Afterword opent vanaf je beginscherm, niet in een gewoon browservenster.</p>`;
+  } else if (local.pushOn) {
+    inner = `<p class="status-line ok">Meldingen staan aan. Je krijgt om 9:00 een seintje op je begindag en op de verzenddag.</p>
+      <div class="btns"><button class="btn" data-action="push-test">${s.busy ? 'Bezig…' : 'Stuur testmelding'}</button><button class="btn ghost" data-action="push-off">Meldingen uit</button></div>`;
+  } else {
+    inner = `<p class="help">Afterword stuurt je dan zelf een seintje, ook als de app dicht is.</p>
+      <div class="field"><label for="push-url">Adres van je Afterword-Worker</label><input id="push-url" class="input" data-bind="local:pushUrl" value="${esc(local.pushUrl || '')}" placeholder="https://afterword-meldingen….workers.dev" autocomplete="off" autocapitalize="off" spellcheck="false" inputmode="url"></div>
+      <div class="btns"><button class="btn" data-action="push-on">${s.busy ? 'Bezig…' : 'Meldingen aan'}</button></div>`;
+  }
+  const msg = s.msg ? `<p class="status-line ${s.err ? 'err' : 'ok'}">${esc(s.msg)}</p>` : '';
+  return `<section class="card"><h3>Meldingen</h3>${inner}${msg}</section>`;
+}
+
+function pushItems() {
+  const out = [];
+  letters().forEach((n) => {
+    if (!n.date || n.status === 'verstuurd') return;
+    const title = n.title || 'je nieuwsbrief';
+    const ps = prepStart(n);
+    if (ps !== n.date && (n.status === 'idee' || n.status === 'concept')) {
+      out.push({ key: `${n.id}:prep:${ps}`, date: ps, title: 'Afterword', body: `Vandaag beginnen aan "${title}". Verzenden op ${fmtLong(n.date)}.` });
+    }
+    out.push({ key: `${n.id}:send:${n.date}`, date: n.date, title: 'Afterword', body: `Verzenddag voor "${title}".` });
+  });
+  return out;
+}
+
+async function pushPost(path, body) {
+  const res = await fetch(pushBase() + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ id: local.pushId }, body)) });
+  let j = {};
+  try { j = await res.json(); } catch (e) { /* */ }
+  if (!res.ok || j.ok === false) throw new Error(j.error || ('Worker gaf fout ' + res.status));
+  return j;
+}
+
+let pushTimer;
+function schedulePushSync() { if (!local.pushOn) return; clearTimeout(pushTimer); pushTimer = setTimeout(pushSchedule, 1500); }
+async function pushSchedule() {
+  if (!local.pushOn || !navigator.onLine) return;
+  try { await pushPost('/schedule', { items: pushItems() }); } catch (e) { /* volgende keer weer */ }
+}
+
+function setPush(state) { view.push = state; if (view.tab === 'instellingen' && !view.detail) render(); }
+
+async function pushOn() {
+  if (!pushBase().startsWith('https://')) { setPush({ err: true, msg: 'Vul eerst het adres van je Worker in (begint met https://).' }); return; }
+  setPush({ busy: true });
+  try {
+    const perm = await Notification.requestPermission();
+    if (perm !== 'granted') throw new Error('Je iPhone gaf geen toestemming. Kijk bij Instellingen → Meldingen → Afterword.');
+    const keyRes = await fetch(pushBase() + '/key');
+    const kj = await keyRes.json();
+    if (!kj.publicKey) throw new Error(kj.error || 'Worker gaf geen sleutel terug.');
+    const reg = await navigator.serviceWorker.ready;
+    let sub = await reg.pushManager.getSubscription();
+    if (sub) await sub.unsubscribe();
+    const raw = atob(kj.publicKey.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((kj.publicKey.length + 3) % 4));
+    sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: Uint8Array.from(raw, (c) => c.charCodeAt(0)) });
+    if (!local.pushId) local.pushId = randomVerifier().slice(0, 32);
+    saveLocal();
+    await pushPost('/subscribe', { subscription: sub.toJSON() });
+    local.pushOn = true; saveLocal();
+    await pushSchedule();
+    setPush({ msg: 'Gelukt. Stuur gerust een testmelding.' });
+  } catch (e) {
+    setPush({ err: true, msg: 'Aanzetten lukte niet: ' + (e.message || e) });
+  }
+}
+
+async function pushTest() {
+  setPush({ busy: true });
+  try { await pushPost('/test', {}); setPush({ msg: 'Testmelding verstuurd. Hij komt binnen een paar tellen.' }); }
+  catch (e) { setPush({ err: true, msg: 'Testmelding lukte niet: ' + (e.message || e) }); }
+}
+
+async function pushOff() {
+  try { await pushPost('/unsubscribe', {}); } catch (e) { /* */ }
+  try { const reg = await navigator.serviceWorker.ready; const sub = await reg.pushManager.getSubscription(); if (sub) await sub.unsubscribe(); } catch (e) { /* */ }
+  local.pushOn = false; saveLocal();
+  setPush({ msg: 'Meldingen staan uit.' });
+}
 
 /* ---------- Gebeurtenissen ---------- */
 function autoGrow(el) { el.style.height = 'auto'; el.style.height = Math.max(el.scrollHeight + 2, 0) + 'px'; }
@@ -637,7 +684,6 @@ document.addEventListener('click', (e) => {
     case 'month': { const [y, m] = view.month.split('-').map(Number); const d = new Date(y, m - 1 + Number(el.dataset.dir), 1); view.month = toStr(d).slice(0, 7); render(); break; }
     case 'status': { const n = findNl(id); n.status = el.dataset.status; touch(n); save(); render(); break; }
     case 'prep': { const n = findNl(id); n.prepDays = Math.min(30, Math.max(0, (Number(n.prepDays) || 0) + Number(el.dataset.dir))); touch(n); save(); render(); break; }
-    case 'ics': downloadIcs(findNl(id)); break;
     case 'toggle-pick': view.pickIdeas = !view.pickIdeas; render(); break;
     case 'link-idea': { const i = findIdea(id); i.newsletterId = view.detail; touch(i); save(); render(); break; }
     case 'unlink-idea': { const i = findIdea(id); i.newsletterId = null; touch(i); save(); render(); break; }
@@ -667,6 +713,9 @@ document.addEventListener('click', (e) => {
     case 'dbx-finish': dbxFinish(); break;
     case 'dbx-disconnect': ['dbxRefresh', 'dbxAccess', 'dbxExpires', 'lastSync'].forEach((k) => delete local[k]); saveLocal(); view.sync = { state: 'idle', msg: '' }; render(); toast('Dropbox ontkoppeld'); break;
     case 'sync-now': syncNow(); break;
+    case 'push-on': pushOn(); break;
+    case 'push-test': pushTest(); break;
+    case 'push-off': pushOff(); break;
   }
 });
 
@@ -698,7 +747,7 @@ document.addEventListener('change', (e) => {
 });
 
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible') { scheduleSync(); if (!isTyping() && !view.detail) render(); }
+  if (document.visibilityState === 'visible') { scheduleSync(); schedulePushSync(); if (!isTyping() && !view.detail) render(); }
   else { clearTimeout(saveTimer); save(); }
 });
 window.addEventListener('pagehide', () => { clearTimeout(saveTimer); try { localStorage.setItem(DATA_KEY, JSON.stringify(data)); } catch (e) { /* */ } });
@@ -706,6 +755,7 @@ window.addEventListener('pagehide', () => { clearTimeout(saveTimer); try { local
 /* ---------- Start ---------- */
 render();
 if (local.dbxRefresh) syncNow();
+if (local.pushOn) pushSchedule();
 if ('serviceWorker' in navigator && location.protocol === 'https:') {
   navigator.serviceWorker.register('sw.js').catch(() => {});
 }

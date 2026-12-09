@@ -1,5 +1,5 @@
 /* Afterword service worker */
-const CACHE = 'afterword-2026-12-09b';
+const CACHE = 'afterword-2026-12-09c';
 const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'manifest.json', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', (e) => {
@@ -34,4 +34,19 @@ self.addEventListener('fetch', (e) => {
     if (res.ok) caches.open(CACHE).then((c) => c.put(req, copy));
     return res;
   }).catch(() => caches.match(req, { ignoreSearch: true }).then((r) => r || caches.match('index.html'))));
+});
+
+/* Meldingen */
+self.addEventListener('push', (e) => {
+  let msg = { title: 'Afterword', body: '' };
+  try { msg = Object.assign(msg, e.data ? e.data.json() : {}); } catch (err) { if (e.data) msg.body = e.data.text(); }
+  e.waitUntil(self.registration.showNotification(msg.title, { body: msg.body, icon: 'icon-192.png', badge: 'icon-192.png', tag: msg.tag || undefined }));
+});
+
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close();
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
+    for (const c of list) { if ('focus' in c) return c.focus(); }
+    return self.clients.openWindow('./');
+  }));
 });
