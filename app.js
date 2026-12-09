@@ -1,24 +1,30 @@
-/* Afterword — nieuwsbriefplanner voor Serena Nova
-   Versie 2026-12-09c */
+/* Afterword — newsletter planner for Serena Nova
+   Version 2026-12-09d */
 'use strict';
 
-const VERSION = '2026-12-09c';
+const VERSION = '2026-12-09d';
 const DATA_KEY = 'afterword-data-v1';
 const LOCAL_KEY = 'afterword-local-v1';
 const DBX_FILE = '/afterword.json';
 
 const STATUSES = [
-  { id: 'idee', label: 'Idee' },
-  { id: 'concept', label: 'Concept' },
-  { id: 'klaar', label: 'Klaar' },
-  { id: 'verstuurd', label: 'Verstuurd' }
+  { id: 'idee', label: 'Idea' },
+  { id: 'concept', label: 'Draft' },
+  { id: 'klaar', label: 'Ready' },
+  { id: 'verstuurd', label: 'Sent' }
 ];
 
 const CONTENT_TYPES = [
-  'Achter de schermen', 'Stukje uit je boek', 'Vraag aan je lezers', 'Nieuws over je huisdieren',
-  'Wat ik nu lees', 'Boeknieuws', 'Cover reveal', 'Personage uitgelicht',
-  'Antwoord op een lezersvraag', 'Schrijfupdate', 'Aanbieding of actie', 'Iets persoonlijks'
+  'Behind the scenes', 'Book excerpt', 'Question for readers', 'Pet news',
+  'What I\'m reading', 'Book news', 'Cover reveal', 'Character spotlight',
+  'Reader question answered', 'Writing update', 'Deal or promo', 'Something personal'
 ];
+const TYPE_MAP = {
+  'Achter de schermen': 'Behind the scenes', 'Stukje uit je boek': 'Book excerpt', 'Vraag aan je lezers': 'Question for readers',
+  'Nieuws over je huisdieren': 'Pet news', 'Wat ik nu lees': 'What I\'m reading', 'Boeknieuws': 'Book news',
+  'Personage uitgelicht': 'Character spotlight', 'Antwoord op een lezersvraag': 'Reader question answered',
+  'Schrijfupdate': 'Writing update', 'Aanbieding of actie': 'Deal or promo', 'Iets persoonlijks': 'Something personal'
+};
 
 /* ---------- Hulpjes ---------- */
 const $ = (sel) => document.querySelector(sel);
@@ -31,7 +37,7 @@ const fromStr = (s) => { const [y, m, d] = s.split('-').map(Number); return new 
 const todayStr = () => toStr(new Date());
 const addDays = (s, n) => { const d = fromStr(s); d.setDate(d.getDate() + n); return toStr(d); };
 const diffDays = (a, b) => Math.round((fromStr(b) - fromStr(a)) / 86400000);
-const fmtDate = (s, opts = { day: 'numeric', month: 'long' }) => s ? fromStr(s).toLocaleDateString('nl-NL', opts) : '';
+const fmtDate = (s, opts = { day: 'numeric', month: 'long' }) => s ? fromStr(s).toLocaleDateString('en-GB', opts) : '';
 const fmtLong = (s) => fmtDate(s, { weekday: 'short', day: 'numeric', month: 'long' });
 const statusLabel = (id) => (STATUSES.find((s) => s.id === id) || STATUSES[0]).label;
 const statusIndex = (id) => Math.max(0, STATUSES.findIndex((s) => s.id === id));
@@ -71,7 +77,7 @@ function loadData() {
   try {
     const d = JSON.parse(localStorage.getItem(DATA_KEY));
     if (d && Array.isArray(d.newsletters)) {
-      d.ideas = d.ideas || [];
+      d.ideas = (d.ideas || []).map((i) => (i.type && TYPE_MAP[i.type] ? Object.assign(i, { type: TYPE_MAP[i.type] }) : i));
       d.style = Object.assign(defaultStyle(), d.style || {});
       return d;
     }
@@ -87,7 +93,7 @@ let local = loadLocal();
 
 function saveLocal() { try { localStorage.setItem(LOCAL_KEY, JSON.stringify(local)); } catch (e) { /* vol */ } }
 function save() {
-  try { localStorage.setItem(DATA_KEY, JSON.stringify(data)); } catch (e) { toast('Opslaan lukte niet'); }
+  try { localStorage.setItem(DATA_KEY, JSON.stringify(data)); } catch (e) { toast('Could not save'); }
   scheduleSync();
   schedulePushSync();
 }
@@ -133,8 +139,8 @@ function render() {
 }
 
 function navHtml() {
-  const items = [['planning', 'Planning', ICON.cal], ['ideeen', 'Ideeën', ICON.bulb], ['stijl', 'Stijl', ICON.pen], ['archief', 'Archief', ICON.box]];
-  return `<nav class="nav" aria-label="Hoofdmenu"><div class="nav-inner">${items.map(([id, label, ic]) =>
+  const items = [['planning', 'Planning', ICON.cal], ['ideeen', 'Ideas', ICON.bulb], ['stijl', 'Style', ICON.pen], ['archief', 'Archive', ICON.box]];
+  return `<nav class="nav" aria-label="Main menu"><div class="nav-inner">${items.map(([id, label, ic]) =>
     `<button data-action="tab" data-tab="${id}" class="${view.tab === id ? 'on' : ''}" ${view.tab === id ? 'aria-current="page"' : ''}>${ic}${label}</button>`).join('')}</div></nav>`;
 }
 
@@ -154,12 +160,12 @@ function remindersHtml() {
   upcoming().forEach((n) => {
     if (!n.date) return;
     const left = diffDays(t, n.date);
-    const title = esc(n.title || 'Naamloze nieuwsbrief');
+    const title = esc(n.title || 'Untitled newsletter');
     if (left < 0) {
-      out.push(`<button class="note soft" data-action="open" data-id="${n.id}">${ICON.bell}<span><b>${title}</b> stond gepland voor ${fmtDate(n.date)}. Verstuurd? Zet hem dan op verstuurd, of kies een nieuwe datum.</span></button>`);
+      out.push(`<button class="note soft" data-action="open" data-id="${n.id}">${ICON.bell}<span><b>${title}</b> was planned for ${fmtDate(n.date)}. Sent it? Mark it as sent, or pick a new date.</span></button>`);
     } else if (n.status !== 'klaar' && t >= prepStart(n)) {
-      const when = left === 0 ? 'vandaag' : left === 1 ? 'morgen' : `over ${left} dagen`;
-      out.push(`<button class="note" data-action="open" data-id="${n.id}">${ICON.bell}<span>Tijd om te beginnen aan <b>${title}</b>. Verzenden is ${when}.</span></button>`);
+      const when = left === 0 ? 'today' : left === 1 ? 'tomorrow' : `in ${left} days`;
+      out.push(`<button class="note" data-action="open" data-id="${n.id}">${ICON.bell}<span>Time to start on <b>${title}</b>. It goes out ${when}.</span></button>`);
     }
   });
   return out.join('');
@@ -170,31 +176,31 @@ function planningScreen() {
   const next = list[0];
   const rest = list.slice(1);
   const top = topHtml('Afterword',
-    `<button class="iconbtn" data-action="tab" data-tab="instellingen" aria-label="Instellingen">${ICON.gear}</button>
-     <button class="iconbtn dark" data-action="new-nl" aria-label="Nieuwe nieuwsbrief">${ICON.plus}</button>`);
+    `<button class="iconbtn" data-action="tab" data-tab="instellingen" aria-label="Settings">${ICON.gear}</button>
+     <button class="iconbtn dark" data-action="new-nl" aria-label="New newsletter">${ICON.plus}</button>`);
 
   let hero;
   if (next) {
     const left = next.date ? diffDays(todayStr(), next.date) : null;
-    const kick = next.date ? `Volgende nieuwsbrief · ${fmtDate(next.date, { day: 'numeric', month: 'short' })}${left >= 0 ? (left === 0 ? ' · vandaag' : ` · nog ${left} ${left === 1 ? 'dag' : 'dagen'}`) : ''}` : 'Volgende nieuwsbrief · nog geen datum';
-    hero = `<button class="hero" data-action="open" data-id="${next.id}"><p class="kicker">${kick}</p><h2>${esc(next.title || 'Naamloze nieuwsbrief')}</h2>${barHtml(next.status)}</button>`;
+    const kick = next.date ? `Next newsletter · ${fmtDate(next.date, { day: 'numeric', month: 'short' })}${left >= 0 ? (left === 0 ? ' · today' : ` · ${left} ${left === 1 ? 'day' : 'days'} to go`) : ''}` : 'Next newsletter · no date yet';
+    hero = `<button class="hero" data-action="open" data-id="${next.id}"><p class="kicker">${kick}</p><h2>${esc(next.title || 'Untitled newsletter')}</h2>${barHtml(next.status)}</button>`;
   } else {
-    hero = `<div class="empty"><span>Er staat nog geen nieuwsbrief gepland.</span><button class="btn" data-action="new-nl">${ICON.plus}Plan een nieuwsbrief</button></div>`;
+    hero = `<div class="empty"><span>No newsletter planned yet.</span><button class="btn" data-action="new-nl">${ICON.plus}Plan a newsletter</button></div>`;
   }
 
-  const restHtml = rest.length ? `<section class="section"><div class="section-head"><h3>Hierna</h3></div>${rest.map(rowHtml).join('')}</section>` : '';
+  const restHtml = rest.length ? `<section class="section"><div class="section-head"><h3>Coming up</h3></div>${rest.map(rowHtml).join('')}</section>` : '';
 
   const ids = ideas().filter((i) => !i.newsletterId);
   const pick = ids.length ? ids[Math.floor((now() / 60000) % ids.length)] : null;
-  const ideaHtml = `<section class="section"><div class="section-head"><h3>Ideeënbakje</h3><button class="linkbtn" data-action="tab" data-tab="ideeen">${ids.length ? `Alle ${ids.length}` : 'Idee toevoegen'}</button></div>
-    ${pick ? `<p class="quote">“${esc(pick.text)}”</p>` : '<p class="help">Nog leeg. Gooi er iets in zodra het in je opkomt.</p>'}</section>`;
+  const ideaHtml = `<section class="section"><div class="section-head"><h3>Idea jar</h3><button class="linkbtn" data-action="tab" data-tab="ideeen">${ids.length ? `All ${ids.length}` : 'Add an idea'}</button></div>
+    ${pick ? `<p class="quote">“${esc(pick.text)}”</p>` : '<p class="help">Still empty. Drop something in whenever it comes to you.</p>'}</section>`;
 
   return `<div class="screen">${top}<main class="content">${hero}${remindersHtml()}${restHtml}${calendarHtml()}${ideaHtml}</main></div>`;
 }
 
 function rowHtml(n) {
-  const sub = n.date ? fmtLong(n.date) : 'Nog geen datum';
-  return `<button class="row" data-action="open" data-id="${n.id}"><span class="row-main"><span class="row-title">${esc(n.title || 'Naamloze nieuwsbrief')}</span><span class="row-sub">${sub}</span></span><span class="chip">${statusLabel(n.status)}</span></button>`;
+  const sub = n.date ? fmtLong(n.date) : 'No date yet';
+  return `<button class="row" data-action="open" data-id="${n.id}"><span class="row-main"><span class="row-title">${esc(n.title || 'Untitled newsletter')}</span><span class="row-sub">${sub}</span></span><span class="chip">${statusLabel(n.status)}</span></button>`;
 }
 
 function calendarHtml() {
@@ -221,16 +227,16 @@ function calendarHtml() {
     if (s === t) cls.push('today');
     const sends = sendMap[s];
     if (sends) cls.push('send'); else if (prepMap[s]) cls.push('prep');
-    const label = sends ? `${fmtDate(s)}: ${sends.map((n) => n.title || 'nieuwsbrief').join(', ')}` : fmtDate(s);
+    const label = sends ? `${fmtDate(s)}: ${sends.map((n) => n.title || 'newsletter').join(', ')}` : fmtDate(s);
     cells += sends
       ? `<button class="${cls.join(' ')}" data-action="open" data-id="${sends[0].id}" aria-label="${esc(label)}">${d.getDate()}<span class="dot"></span></button>`
-      : `<button class="${cls.join(' ')}" data-action="new-nl" data-date="${s}" aria-label="Nieuwsbrief plannen op ${esc(label)}">${d.getDate()}</button>`;
+      : `<button class="${cls.join(' ')}" data-action="new-nl" data-date="${s}" aria-label="Plan a newsletter on ${esc(label)}">${d.getDate()}</button>`;
   }
-  const monthName = first.toLocaleDateString('nl-NL', { month: 'long', year: 'numeric' });
-  return `<section class="cal" aria-label="Kalender">
-    <div class="cal-head"><button class="iconbtn" data-action="month" data-dir="-1" aria-label="Vorige maand">${ICON.left}</button><h3>${monthName}</h3><button class="iconbtn" data-action="month" data-dir="1" aria-label="Volgende maand">${ICON.right}</button></div>
-    <div class="cal-grid">${['ma', 'di', 'wo', 'do', 'vr', 'za', 'zo'].map((d) => `<span class="cal-dow">${d}</span>`).join('')}${cells}</div>
-    <div class="cal-legend"><span><i class="sw" style="background:var(--ink)"></i>Verzenden</span><span><i class="sw" style="background:var(--chip)"></i>Voorbereiden</span><span>Tik op een lege dag om te plannen</span></div>
+  const monthName = first.toLocaleDateString('en-GB', { month: 'long', year: 'numeric' });
+  return `<section class="cal" aria-label="Calendar">
+    <div class="cal-head"><button class="iconbtn" data-action="month" data-dir="-1" aria-label="Previous month">${ICON.left}</button><h3>${monthName}</h3><button class="iconbtn" data-action="month" data-dir="1" aria-label="Next month">${ICON.right}</button></div>
+    <div class="cal-grid">${['mo', 'tu', 'we', 'th', 'fr', 'sa', 'su'].map((d) => `<span class="cal-dow">${d}</span>`).join('')}${cells}</div>
+    <div class="cal-legend"><span><i class="sw" style="background:var(--ink)"></i>Send day</span><span><i class="sw" style="background:var(--chip)"></i>Prep days</span><span>Tap an empty day to plan</span></div>
   </section>`;
 }
 
@@ -239,74 +245,74 @@ function detailScreen(n) {
   const free = ideas().filter((i) => !i.newsletterId);
   const ps = prepStart(n);
   const pickHtml = view.pickIdeas ? `<div class="sub-list">${free.length ? free.map((i) =>
-    `<div class="mini"><p>${esc(i.text)}</p><button class="linkbtn" data-action="link-idea" data-id="${i.id}">Toevoegen</button></div>`).join('')
-    : '<p class="help">Je ideeënbakje is leeg.</p>'}<button class="linkbtn" data-action="toggle-pick">Klaar met kiezen</button></div>` : '';
+    `<div class="mini"><p>${esc(i.text)}</p><button class="linkbtn" data-action="link-idea" data-id="${i.id}">Add</button></div>`).join('')
+    : '<p class="help">Your idea jar is empty.</p>'}<button class="linkbtn" data-action="toggle-pick">Done choosing</button></div>` : '';
 
   return `<div class="screen">
-    <div class="detail-top"><button class="iconbtn" data-action="back" aria-label="Terug">${ICON.back}</button><span class="chip ${n.status === 'verstuurd' ? 'gold' : ''}">${statusLabel(n.status)}</span></div>
+    <div class="detail-top"><button class="iconbtn" data-action="back" aria-label="Back">${ICON.back}</button><span class="chip ${n.status === 'verstuurd' ? 'gold' : ''}">${statusLabel(n.status)}</span></div>
     <main class="content" style="padding-bottom: calc(40px + var(--safe-b))">
-      <div class="field"><label for="f-title" class="sr">Titel</label><input id="f-title" class="title-input" data-bind="nl:${n.id}:title" value="${esc(n.title)}" placeholder="Naam van deze nieuwsbrief" autocomplete="off"></div>
+      <div class="field"><label for="f-title" class="sr">Title</label><input id="f-title" class="title-input" data-bind="nl:${n.id}:title" value="${esc(n.title)}" placeholder="Name of this newsletter" autocomplete="off"></div>
 
-      <div class="field"><span class="label">Hoe ver is hij?</span><div class="status-pick">${STATUSES.map((s) =>
+      <div class="field"><span class="label">How far along?</span><div class="status-pick">${STATUSES.map((s) =>
         `<button data-action="status" data-id="${n.id}" data-status="${s.id}" class="${n.status === s.id ? 'on' : ''}" aria-pressed="${n.status === s.id}">${s.label}</button>`).join('')}</div></div>
 
       <div class="twocol">
-        <div class="field"><label for="f-date">Verzenddatum</label><input id="f-date" type="date" class="input" data-change="nl:${n.id}:date" value="${esc(n.date)}"></div>
-        <div class="field"><span class="label">Voorbereiden</span><div class="stepper"><button class="iconbtn" data-action="prep" data-dir="-1" data-id="${n.id}" aria-label="Een dag minder">−</button><span class="val">${n.prepDays} ${Number(n.prepDays) === 1 ? 'dag' : 'dagen'}</span><button class="iconbtn" data-action="prep" data-dir="1" data-id="${n.id}" aria-label="Een dag meer">+</button></div></div>
+        <div class="field"><label for="f-date">Send date</label><input id="f-date" type="date" class="input" data-change="nl:${n.id}:date" value="${esc(n.date)}"></div>
+        <div class="field"><span class="label">Prep time</span><div class="stepper"><button class="iconbtn" data-action="prep" data-dir="-1" data-id="${n.id}" aria-label="One day less">−</button><span class="val">${n.prepDays} ${Number(n.prepDays) === 1 ? 'day' : 'days'}</span><button class="iconbtn" data-action="prep" data-dir="1" data-id="${n.id}" aria-label="One day more">+</button></div></div>
       </div>
-      ${n.date ? `<p class="help">Beginnen op ${fmtLong(ps)}, verzenden op ${fmtLong(n.date)}.</p>
-        ${notifyHelp(n)}` : '<p class="help">Kies een datum, dan krijg je op tijd een seintje.</p>'}
+      ${n.date ? `<p class="help">Start on ${fmtLong(ps)}, send on ${fmtLong(n.date)}.</p>
+        ${notifyHelp(n)}` : '<p class="help">Pick a date and you\'ll get a nudge in time.</p>'}
 
       <hr class="sep">
-      <div class="field"><label for="f-subject">Onderwerpregel</label><input id="f-subject" class="input" data-bind="nl:${n.id}:subject" value="${esc(n.subject)}" autocomplete="off"></div>
-      <div class="field"><label for="f-content">Inhoud</label><textarea id="f-content" class="textarea big" data-bind="nl:${n.id}:content" data-grow>${esc(n.content)}</textarea></div>
+      <div class="field"><label for="f-subject">Subject line</label><input id="f-subject" class="input" data-bind="nl:${n.id}:subject" value="${esc(n.subject)}" autocomplete="off"></div>
+      <div class="field"><label for="f-content">Content</label><textarea id="f-content" class="textarea big" data-bind="nl:${n.id}:content" data-grow>${esc(n.content)}</textarea></div>
 
-      <section class="section"><div class="section-head"><h3>Ideeën hierbij</h3>${view.pickIdeas ? '' : `<button class="linkbtn" data-action="toggle-pick">Uit ideeënbakje</button>`}</div>
-        <div class="sub-list">${linked.length ? linked.map((i) => `<div class="mini"><p>${esc(i.text)}</p><button class="linkbtn" data-action="unlink-idea" data-id="${i.id}">Terug in bakje</button></div>`).join('') : (view.pickIdeas ? '' : '<p class="help">Nog geen ideeën gekoppeld.</p>')}</div>
+      <section class="section"><div class="section-head"><h3>Ideas for this one</h3>${view.pickIdeas ? '' : `<button class="linkbtn" data-action="toggle-pick">From idea jar</button>`}</div>
+        <div class="sub-list">${linked.length ? linked.map((i) => `<div class="mini"><p>${esc(i.text)}</p><button class="linkbtn" data-action="unlink-idea" data-id="${i.id}">Back to jar</button></div>`).join('') : (view.pickIdeas ? '' : '<p class="help">No ideas linked yet.</p>')}</div>
         ${pickHtml}
       </section>
 
-      <div class="field"><label for="f-notes">Notities voor jezelf</label><textarea id="f-notes" class="textarea" data-bind="nl:${n.id}:notes" data-grow>${esc(n.notes)}</textarea></div>
+      <div class="field"><label for="f-notes">Notes to self</label><textarea id="f-notes" class="textarea" data-bind="nl:${n.id}:notes" data-grow>${esc(n.notes)}</textarea></div>
 
-      <div class="btns"><button class="btn ghost" data-action="preview" data-id="${n.id}">${ICON.pen}Bekijk in je stijl</button></div>
+      <div class="btns"><button class="btn ghost" data-action="preview" data-id="${n.id}">${ICON.pen}Preview in your style</button></div>
       <hr class="sep">
       ${view.confirm === 'nl:' + n.id
-        ? `<div class="btns"><button class="btn danger" data-action="delete-nl" data-id="${n.id}">Ja, verwijder deze nieuwsbrief</button><button class="btn ghost" data-action="cancel-confirm">Toch niet</button></div>`
-        : `<div><button class="linkbtn" style="color:var(--danger)" data-action="confirm" data-key="nl:${n.id}">Nieuwsbrief verwijderen</button></div>`}
+        ? `<div class="btns"><button class="btn danger" data-action="delete-nl" data-id="${n.id}">Yes, delete this newsletter</button><button class="btn ghost" data-action="cancel-confirm">Never mind</button></div>`
+        : `<div><button class="linkbtn" style="color:var(--danger)" data-action="confirm" data-key="nl:${n.id}">Delete newsletter</button></div>`}
     </main></div>`;
 }
 
 function ideasScreen() {
   const all = ideas().sort((a, b) => b.createdAt - a.createdAt);
   const shown = view.ideaType ? all.filter((i) => i.type === view.ideaType) : all;
-  const surprise = view.surprise ? `<div class="card surprise"><span class="label">Verras me</span><p class="card-text">${esc(view.surprise)}</p></div>` : '';
+  const surprise = view.surprise ? `<div class="card surprise"><span class="label">Surprise me</span><p class="card-text">${esc(view.surprise)}</p></div>` : '';
   const items = shown.map((i) => {
     const nl = i.newsletterId ? findNl(i.newsletterId) : null;
     if (view.editIdea === i.id) {
-      return `<div class="card"><label class="sr" for="e-${i.id}">Idee bewerken</label><textarea id="e-${i.id}" class="textarea" data-bind="idea:${i.id}:text" data-grow>${esc(i.text)}</textarea><div class="btns"><button class="btn small" data-action="edit-idea" data-id="">Klaar</button></div></div>`;
+      return `<div class="card"><label class="sr" for="e-${i.id}">Edit idea</label><textarea id="e-${i.id}" class="textarea" data-bind="idea:${i.id}:text" data-grow>${esc(i.text)}</textarea><div class="btns"><button class="btn small" data-action="edit-idea" data-id="">Done</button></div></div>`;
     }
     const targets = upcoming().filter((n) => n.id !== i.newsletterId);
     return `<div class="card"><p class="card-text">${esc(i.text)}</p>
-      <div class="card-meta">${i.type ? `<span class="chip">${esc(i.type)}</span>` : '<span></span>'}${nl ? `<button class="linkbtn" data-action="open" data-id="${nl.id}">In: ${esc(nl.title || 'naamloos')}</button>` : ''}</div>
+      <div class="card-meta">${i.type ? `<span class="chip">${esc(i.type)}</span>` : '<span></span>'}${nl ? `<button class="linkbtn" data-action="open" data-id="${nl.id}">In: ${esc(nl.title || 'untitled')}</button>` : ''}</div>
       <div class="card-actions">
-        <button class="linkbtn" data-action="edit-idea" data-id="${i.id}">Bewerken</button>
-        ${targets.length ? `<label class="sr" for="mv-${i.id}">Naar nieuwsbrief</label><select id="mv-${i.id}" class="select" style="width:auto;min-height:38px;padding:6px 10px;font-size:14px" data-change="idea:${i.id}:newsletterId"><option value="">Naar nieuwsbrief…</option>${targets.map((n) => `<option value="${n.id}">${esc(n.title || 'Naamloos')}${n.date ? ' · ' + fmtDate(n.date, { day: 'numeric', month: 'short' }) : ''}</option>`).join('')}</select>` : ''}
-        ${nl ? `<button class="linkbtn" data-action="unlink-idea" data-id="${i.id}">Terug in bakje</button>` : ''}
-        ${view.confirm === 'idea:' + i.id ? `<button class="linkbtn" style="color:var(--danger)" data-action="delete-idea" data-id="${i.id}">Echt weg</button><button class="linkbtn" data-action="cancel-confirm">Toch niet</button>` : `<button class="linkbtn" style="color:var(--danger)" data-action="confirm" data-key="idea:${i.id}">Weg</button>`}
+        <button class="linkbtn" data-action="edit-idea" data-id="${i.id}">Edit</button>
+        ${targets.length ? `<label class="sr" for="mv-${i.id}">Move to newsletter</label><select id="mv-${i.id}" class="select" style="width:auto;min-height:38px;padding:6px 10px;font-size:14px" data-change="idea:${i.id}:newsletterId"><option value="">Move to newsletter…</option>${targets.map((n) => `<option value="${n.id}">${esc(n.title || 'Untitled')}${n.date ? ' · ' + fmtDate(n.date, { day: 'numeric', month: 'short' }) : ''}</option>`).join('')}</select>` : ''}
+        ${nl ? `<button class="linkbtn" data-action="unlink-idea" data-id="${i.id}">Back to jar</button>` : ''}
+        ${view.confirm === 'idea:' + i.id ? `<button class="linkbtn" style="color:var(--danger)" data-action="delete-idea" data-id="${i.id}">Really delete</button><button class="linkbtn" data-action="cancel-confirm">Never mind</button>` : `<button class="linkbtn" style="color:var(--danger)" data-action="confirm" data-key="idea:${i.id}">Delete</button>`}
       </div></div>`;
   }).join('');
 
-  return `<div class="screen">${topHtml('Ideeën')}<main class="content">
-    <div class="field"><label for="new-idea">Nieuw idee</label><textarea id="new-idea" class="textarea" style="min-height:90px" data-grow data-bind="view:newIdeaText" placeholder="Gewoon even neerzetten…">${esc(view.newIdeaText)}</textarea></div>
-    <div class="field"><span class="label">Soort (mag je overslaan)</span><div class="chips">${CONTENT_TYPES.map((t) =>
+  return `<div class="screen">${topHtml('Ideas')}<main class="content">
+    <div class="field"><label for="new-idea">New idea</label><textarea id="new-idea" class="textarea" style="min-height:90px" data-grow data-bind="view:newIdeaText" placeholder="Just jot it down…">${esc(view.newIdeaText)}</textarea></div>
+    <div class="field"><span class="label">Kind (optional)</span><div class="chips">${CONTENT_TYPES.map((t) =>
       `<button class="chip ${view.newIdeaType === t ? 'on' : ''}" data-action="new-type" data-type="${esc(t)}" aria-pressed="${view.newIdeaType === t}">${esc(t)}</button>`).join('')}</div></div>
-    <div class="btns"><button class="btn" data-action="add-idea">${ICON.plus}Bewaar idee</button><button class="btn ghost" data-action="surprise">${ICON.spark}Verras me</button></div>
+    <div class="btns"><button class="btn" data-action="add-idea">${ICON.plus}Save idea</button><button class="btn ghost" data-action="surprise">${ICON.spark}Surprise me</button></div>
     ${surprise}
     <hr class="sep">
-    <section class="section"><div class="section-head"><h3>In het bakje</h3>${view.ideaType ? `<button class="linkbtn" data-action="filter" data-type="">Alles tonen</button>` : ''}</div>
+    <section class="section"><div class="section-head"><h3>In the jar</h3>${view.ideaType ? `<button class="linkbtn" data-action="filter" data-type="">Show all</button>` : ''}</div>
       ${all.length ? `<div class="chips" style="margin-bottom:10px">${[...new Set(all.map((i) => i.type).filter(Boolean))].map((t) =>
         `<button class="chip ${view.ideaType === t ? 'on' : ''}" data-action="filter" data-type="${esc(t)}">${esc(t)}</button>`).join('')}</div>` : ''}
-      <div class="sub-list" style="gap:10px">${items || '<p class="help">Hier komen je ideeën.</p>'}</div>
+      <div class="sub-list" style="gap:10px">${items || '<p class="help">Your ideas will show up here.</p>'}</div>
     </section>
   </main></div>`;
 }
@@ -318,7 +324,7 @@ function emailHtml(n) {
   const body = "Georgia, 'Times New Roman', serif";
   const paras = (txt) => String(txt || '').split(/\n{2,}/).filter((p) => p.trim()).map((p) =>
     `<p style="margin:0 0 16px;font-family:${body};font-size:16px;line-height:1.6;color:${st.text}">${esc(p).replace(/\n/g, '<br>')}</p>`).join('');
-  const content = n && n.content ? paras(n.content) : `<p style="margin:0 0 16px;font-family:${body};font-size:16px;line-height:1.6;color:${st.text};opacity:.6">[Hier komt de inhoud van je nieuwsbrief]</p>`;
+  const content = n && n.content ? paras(n.content) : `<p style="margin:0 0 16px;font-family:${body};font-size:16px;line-height:1.6;color:${st.text};opacity:.6">[Your newsletter content goes here]</p>`;
   return `<div style="background:${st.bg};padding:32px 20px">
 <div style="max-width:600px;margin:0 auto">
 ${st.header ? `<h1 style="margin:0 0 8px;font-family:${head};font-weight:600;font-size:32px;text-align:center;color:${st.accent}">${esc(st.header)}</h1>` : ''}
@@ -341,23 +347,23 @@ function styleScreen() {
   const opts = letters().slice().sort((a, b) => (b.date || '').localeCompare(a.date || ''));
   if (!view.previewId || !findNl(view.previewId)) view.previewId = upcoming()[0]?.id || opts[0]?.id || null;
   const n = view.previewId ? findNl(view.previewId) : null;
-  return `<div class="screen">${topHtml('Stijl')}<main class="content">
-    <p class="help">Je vaste kop, begroeting, afsluiting en kleuren. Zo ziet elke nieuwsbrief er hetzelfde uit.</p>
-    <div class="field"><label for="s-header">Naam bovenaan</label><input id="s-header" class="input" data-bind="style:header" value="${esc(st.header)}"></div>
-    <div class="field"><label for="s-greeting">Begroeting</label><input id="s-greeting" class="input" data-bind="style:greeting" value="${esc(st.greeting)}"></div>
-    <div class="field"><label for="s-signoff">Afsluiting</label><textarea id="s-signoff" class="textarea" style="min-height:80px" data-bind="style:signoff" data-grow>${esc(st.signoff)}</textarea></div>
-    <div class="field"><label for="s-footer">Voettekst</label><textarea id="s-footer" class="textarea" style="min-height:80px" data-bind="style:footer" data-grow>${esc(st.footer)}</textarea></div>
+  return `<div class="screen">${topHtml('Style')}<main class="content">
+    <p class="help">Your header, greeting, sign-off and colours, so every newsletter looks like you.</p>
+    <div class="field"><label for="s-header">Header name</label><input id="s-header" class="input" data-bind="style:header" value="${esc(st.header)}"></div>
+    <div class="field"><label for="s-greeting">Greeting</label><input id="s-greeting" class="input" data-bind="style:greeting" value="${esc(st.greeting)}"></div>
+    <div class="field"><label for="s-signoff">Sign-off</label><textarea id="s-signoff" class="textarea" style="min-height:80px" data-bind="style:signoff" data-grow>${esc(st.signoff)}</textarea></div>
+    <div class="field"><label for="s-footer">Footer</label><textarea id="s-footer" class="textarea" style="min-height:80px" data-bind="style:footer" data-grow>${esc(st.footer)}</textarea></div>
     <div class="colors">
       <label class="color-field">Accent<input type="color" data-bind="style:accent" value="${esc(st.accent)}"></label>
-      <label class="color-field">Achtergrond<input type="color" data-bind="style:bg" value="${esc(st.bg)}"></label>
-      <label class="color-field">Tekst<input type="color" data-bind="style:text" value="${esc(st.text)}"></label>
+      <label class="color-field">Background<input type="color" data-bind="style:bg" value="${esc(st.bg)}"></label>
+      <label class="color-field">Text<input type="color" data-bind="style:text" value="${esc(st.text)}"></label>
     </div>
-    <div class="field"><label for="s-font">Lettertype van de kop</label><select id="s-font" class="select" data-change="style:headFont"><option value="serif" ${st.headFont !== 'sans' ? 'selected' : ''}>Klassiek (schreef)</option><option value="sans" ${st.headFont === 'sans' ? 'selected' : ''}>Strak (schreefloos)</option></select></div>
+    <div class="field"><label for="s-font">Header font</label><select id="s-font" class="select" data-change="style:headFont"><option value="serif" ${st.headFont !== 'sans' ? 'selected' : ''}>Classic (serif)</option><option value="sans" ${st.headFont === 'sans' ? 'selected' : ''}>Clean (sans serif)</option></select></div>
     <hr class="sep">
-    <div class="field"><label for="s-prev">Voorbeeld met</label><select id="s-prev" class="select" data-change="view:previewId">${opts.length ? opts.map((o) => `<option value="${o.id}" ${o.id === view.previewId ? 'selected' : ''}>${esc(o.title || 'Naamloos')}${o.date ? ' · ' + fmtDate(o.date, { day: 'numeric', month: 'short' }) : ''}</option>`).join('') : '<option value="">Nog geen nieuwsbrieven</option>'}</select></div>
-    <div class="preview-wrap"><div class="preview-cap">Voorbeeld</div><div id="preview">${emailHtml(n)}</div></div>
-    <div class="btns"><button class="btn" data-action="copy-html">Kopieer opgemaakt</button><button class="btn ghost" data-action="copy-text">Kopieer als tekst</button></div>
-    <p class="help">Plak het opgemaakte resultaat in je nieuwsbriefdienst. Werkt plakken daar niet goed, gebruik dan de tekstversie.</p>
+    <div class="field"><label for="s-prev">Preview with</label><select id="s-prev" class="select" data-change="view:previewId">${opts.length ? opts.map((o) => `<option value="${o.id}" ${o.id === view.previewId ? 'selected' : ''}>${esc(o.title || 'Untitled')}${o.date ? ' · ' + fmtDate(o.date, { day: 'numeric', month: 'short' }) : ''}</option>`).join('') : '<option value="">No newsletters yet</option>'}</select></div>
+    <div class="preview-wrap"><div class="preview-cap">Preview</div><div id="preview">${emailHtml(n)}</div></div>
+    <div class="btns"><button class="btn" data-action="copy-html">Copy formatted</button><button class="btn ghost" data-action="copy-text">Copy as text</button></div>
+    <p class="help">Paste the formatted version into your newsletter service. If that doesn't paste well, use the text version.</p>
   </main></div>`;
 }
 
@@ -365,39 +371,39 @@ function archiveScreen() {
   const list = sent();
   let year = null; let html = '';
   list.forEach((n) => {
-    const y = n.date ? n.date.slice(0, 4) : 'Zonder datum';
+    const y = n.date ? n.date.slice(0, 4) : 'No date';
     if (y !== year) { year = y; html += `<h3 style="margin-top:10px">${esc(y)}</h3>`; }
     const used = ideas().filter((i) => i.newsletterId === n.id).length;
-    html += `<button class="row" data-action="open" data-id="${n.id}"><span class="row-main"><span class="row-title">${esc(n.title || 'Naamloos')}</span><span class="row-sub">${n.date ? fmtLong(n.date) : ''}${n.subject ? ' · ' + esc(n.subject) : ''}</span></span>${used ? `<span class="chip">${used} ${used === 1 ? 'idee' : 'ideeën'}</span>` : ''}</button>`;
+    html += `<button class="row" data-action="open" data-id="${n.id}"><span class="row-main"><span class="row-title">${esc(n.title || 'Untitled')}</span><span class="row-sub">${n.date ? fmtLong(n.date) : ''}${n.subject ? ' · ' + esc(n.subject) : ''}</span></span>${used ? `<span class="chip">${used} ${used === 1 ? 'idea' : 'ideas'}</span>` : ''}</button>`;
   });
-  return `<div class="screen">${topHtml('Archief')}<main class="content">
-    ${list.length ? `<p class="help">${list.length} ${list.length === 1 ? 'nieuwsbrief' : 'nieuwsbrieven'} verstuurd. Tik er een aan om terug te lezen wat je erin had gezet.</p><section class="section">${html}</section>` : '<div class="empty">Zodra je een nieuwsbrief op verstuurd zet, komt hij hier te staan.</div>'}
+  return `<div class="screen">${topHtml('Archive')}<main class="content">
+    ${list.length ? `<p class="help">${list.length} ${list.length === 1 ? 'newsletter' : 'newsletters'} sent. Tap one to read back what you put in it.</p><section class="section">${html}</section>` : '<div class="empty">Once you mark a newsletter as sent, it shows up here.</div>'}
   </main></div>`;
 }
 
 function settingsScreen() {
   const connected = !!local.dbxRefresh;
   const s = view.sync;
-  const last = local.lastSync ? new Date(local.lastSync).toLocaleString('nl-NL', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : null;
+  const last = local.lastSync ? new Date(local.lastSync).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : null;
   const dbx = connected
-    ? `<p class="status-line ok">Gekoppeld met Dropbox.${last ? ' Laatst gesynchroniseerd: ' + last + '.' : ''}</p>
+    ? `<p class="status-line ok">Connected to Dropbox.${last ? ' Last synced: ' + last + '.' : ''}</p>
        ${s.state === 'error' ? `<p class="status-line err">${esc(s.msg)}</p>` : ''}
-       <div class="btns"><button class="btn" data-action="sync-now">${ICON.sync}${s.state === 'busy' ? 'Bezig…' : 'Nu synchroniseren'}</button><button class="btn ghost" data-action="dbx-disconnect">Ontkoppelen</button></div>`
-    : `<p class="help">Zo staan je nieuwsbrieven en ideeën ook op je Mac en zijn ze veilig als je telefoon iets kwijtraakt.</p>
+       <div class="btns"><button class="btn" data-action="sync-now">${ICON.sync}${s.state === 'busy' ? 'Working…' : 'Sync now'}</button><button class="btn ghost" data-action="dbx-disconnect">Disconnect</button></div>`
+    : `<p class="help">Keeps your newsletters and ideas on your Mac too, and safe if your phone loses anything.</p>
        <div class="field"><label for="dbx-key">Dropbox app key</label><input id="dbx-key" class="input" data-bind="local:dbxKey" value="${esc(local.dbxKey || '')}" autocomplete="off" autocapitalize="off" spellcheck="false"></div>
        ${view.dbxCode
-         ? `<p class="help">Log in bij Dropbox in het venster dat net openging, tik op <b>Toestaan</b> en kopieer de code die je krijgt. Plak die hieronder.</p>
-            <div class="field"><label for="dbx-code">Code van Dropbox</label><input id="dbx-code" class="input" autocomplete="off" autocapitalize="off" spellcheck="false"></div>
-            <div class="btns"><button class="btn" data-action="dbx-finish">Koppelen</button><button class="btn ghost" data-action="dbx-start">Venster opnieuw openen</button></div>`
-         : `<div class="btns"><button class="btn" data-action="dbx-start">Koppel Dropbox</button></div>`}
+         ? `<p class="help">Log in to Dropbox in the window that just opened, tap <b>Allow</b> and copy the code you get. Paste it below.</p>
+            <div class="field"><label for="dbx-code">Code from Dropbox</label><input id="dbx-code" class="input" autocomplete="off" autocapitalize="off" spellcheck="false"></div>
+            <div class="btns"><button class="btn" data-action="dbx-finish">Connect</button><button class="btn ghost" data-action="dbx-start">Open window again</button></div>`
+         : `<div class="btns"><button class="btn" data-action="dbx-start">Connect Dropbox</button></div>`}
        ${s.state === 'error' ? `<p class="status-line err">${esc(s.msg)}</p>` : ''}`;
-  return `<div class="screen"><div class="detail-top"><button class="iconbtn" data-action="tab" data-tab="planning" aria-label="Terug">${ICON.back}</button><span></span></div>
-    ${topHtml('Instellingen')}<main class="content">
+  return `<div class="screen"><div class="detail-top"><button class="iconbtn" data-action="tab" data-tab="planning" aria-label="Back">${ICON.back}</button><span></span></div>
+    ${topHtml('Settings')}<main class="content">
     <section class="card"><h3>Dropbox</h3>${dbx}</section>
     ${pushCardHtml()}
-    <section class="card"><h3>Back-up</h3><p class="help">Een los bestand met alles erin. Handig als extra zekerheid.</p>
-      <div class="btns"><button class="btn ghost" data-action="export">Download back-up</button><label class="btn ghost" for="import-file">Zet back-up terug</label><input id="import-file" type="file" accept="application/json,.json" class="sr"></div></section>
-    <p class="help" style="text-align:center">Afterword · versie ${VERSION}</p>
+    <section class="card"><h3>Backup</h3><p class="help">A single file with everything in it. Handy as extra safety.</p>
+      <div class="btns"><button class="btn ghost" data-action="export">Download backup</button><label class="btn ghost" for="import-file">Restore backup</label><input id="import-file" type="file" accept="application/json,.json" class="sr"></div></section>
+    <p class="help" style="text-align:center">Afterword · version ${VERSION}</p>
   </main></div>`;
 }
 
@@ -412,7 +418,7 @@ function newNewsletter(date) {
 
 function surprise() {
   const free = ideas().filter((i) => !i.newsletterId);
-  const pool = free.map((i) => i.text).concat(CONTENT_TYPES.map((t) => `Soort: ${t}`));
+  const pool = free.map((i) => i.text).concat(CONTENT_TYPES.map((t) => `Kind: ${t}`));
   let pick = pool[Math.floor(Math.random() * pool.length)];
   if (pool.length > 1) while (pick === view.surprise) pick = pool[Math.floor(Math.random() * pool.length)];
   view.surprise = pick;
@@ -428,12 +434,12 @@ async function copyHtml() {
     } else {
       await navigator.clipboard.writeText(html);
     }
-    toast('Gekopieerd');
-  } catch (e) { toast('Kopiëren lukte niet'); }
+    toast('Copied');
+  } catch (e) { toast('Could not copy'); }
 }
 async function copyText() {
-  try { await navigator.clipboard.writeText(emailText(view.previewId ? findNl(view.previewId) : null)); toast('Tekst gekopieerd'); }
-  catch (e) { toast('Kopiëren lukte niet'); }
+  try { await navigator.clipboard.writeText(emailText(view.previewId ? findNl(view.previewId) : null)); toast('Text copied'); }
+  catch (e) { toast('Could not copy'); }
 }
 
 function exportBackup() {
@@ -451,10 +457,10 @@ function importBackup(file) {
     try {
       const parsed = JSON.parse(r.result);
       const d = parsed.data || parsed;
-      if (!Array.isArray(d.newsletters)) throw new Error('geen Afterword-bestand');
+      if (!Array.isArray(d.newsletters)) throw new Error('not an Afterword file');
       data = mergeData(data, d);
-      save(); render(); toast('Back-up teruggezet');
-    } catch (e) { toast('Dit bestand kan ik niet lezen'); }
+      save(); render(); toast('Backup restored');
+    } catch (e) { toast('Can\'t read this file'); }
   };
   r.readAsText(file);
 }
@@ -484,7 +490,7 @@ function randomVerifier() { const a = new Uint8Array(48); crypto.getRandomValues
 
 async function dbxStart() {
   const key = (local.dbxKey || '').trim();
-  if (!key) { view.sync = { state: 'error', msg: 'Vul eerst je Dropbox app key in.' }; render(); return; }
+  if (!key) { view.sync = { state: 'error', msg: 'Fill in your Dropbox app key first.' }; render(); return; }
   const verifier = randomVerifier();
   local.dbxVerifier = verifier; saveLocal();
   const challenge = b64url(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier)));
@@ -496,19 +502,19 @@ async function dbxStart() {
 
 async function dbxFinish() {
   const code = ($('#dbx-code')?.value || '').trim();
-  if (!code) { toast('Plak eerst de code'); return; }
+  if (!code) { toast('Paste the code first'); return; }
   try {
     const body = new URLSearchParams({ code, grant_type: 'authorization_code', code_verifier: local.dbxVerifier || '', client_id: (local.dbxKey || '').trim() });
     const res = await fetch('https://api.dropboxapi.com/oauth2/token', { method: 'POST', body });
     const j = await res.json();
-    if (!res.ok || !j.refresh_token) throw new Error(j.error_description || 'De code werd niet geaccepteerd.');
+    if (!res.ok || !j.refresh_token) throw new Error(j.error_description || 'The code was not accepted.');
     local.dbxRefresh = j.refresh_token; local.dbxAccess = j.access_token; local.dbxExpires = now() + (j.expires_in - 60) * 1000;
     delete local.dbxVerifier; saveLocal();
     view.dbxCode = false; view.sync = { state: 'idle', msg: '' };
-    toast('Dropbox gekoppeld');
+    toast('Dropbox connected');
     await syncNow();
   } catch (e) {
-    view.sync = { state: 'error', msg: 'Koppelen lukte niet: ' + e.message + ' Probeer het venster opnieuw te openen; een code werkt maar één keer.' };
+    view.sync = { state: 'error', msg: 'Could not connect: ' + e.message + ' Try opening the window again; a code only works once.' };
     render();
   }
 }
@@ -518,7 +524,7 @@ async function dbxToken() {
   const body = new URLSearchParams({ grant_type: 'refresh_token', refresh_token: local.dbxRefresh, client_id: (local.dbxKey || '').trim() });
   const res = await fetch('https://api.dropboxapi.com/oauth2/token', { method: 'POST', body });
   const j = await res.json();
-  if (!res.ok) throw new Error(j.error_description || 'Dropbox gaf geen toegang meer. Ontkoppel en koppel opnieuw.');
+  if (!res.ok) throw new Error(j.error_description || 'Dropbox no longer gives access. Disconnect and connect again.');
   local.dbxAccess = j.access_token; local.dbxExpires = now() + (j.expires_in - 60) * 1000; saveLocal();
   return j.access_token;
 }
@@ -539,7 +545,7 @@ async function syncNow() {
       method: 'POST', headers: { Authorization: 'Bearer ' + token, 'Dropbox-API-Arg': JSON.stringify({ path: DBX_FILE }) }
     });
     if (dl.ok) remote = JSON.parse(await dl.text());
-    else if (dl.status !== 409) throw new Error('Downloaden lukte niet (' + dl.status + ').');
+    else if (dl.status !== 409) throw new Error('Download failed (' + dl.status + ').');
     const merged = remote ? mergeData(data, remote) : data;
     const changedLocal = JSON.stringify(merged) !== JSON.stringify(data);
     data = merged;
@@ -550,7 +556,7 @@ async function syncNow() {
         headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/octet-stream', 'Dropbox-API-Arg': JSON.stringify({ path: DBX_FILE, mode: 'overwrite', mute: true }) },
         body: JSON.stringify(data)
       });
-      if (!up.ok) throw new Error('Uploaden lukte niet (' + up.status + ').');
+      if (!up.ok) throw new Error('Upload failed (' + up.status + ').');
     }
     local.lastSync = now(); saveLocal();
     if (changedLocal) schedulePushSync();
@@ -558,7 +564,7 @@ async function syncNow() {
     if (changedLocal && !isTyping()) render();
     else if (view.tab === 'instellingen' && !view.detail) render();
   } catch (e) {
-    view.sync = { state: 'error', msg: e.message || 'Synchroniseren lukte niet.' };
+    view.sync = { state: 'error', msg: e.message || 'Sync failed.' };
     if (view.tab === 'instellingen' && !view.detail) render();
   } finally {
     syncing = false;
@@ -575,40 +581,40 @@ const pushBase = () => (local.pushUrl || '').trim().replace(/\/+$/, '');
 function notifyHelp(n) {
   const ps = prepStart(n);
   const when = ps !== n.date && n.status !== 'klaar'
-    ? `Je krijgt om 9:00 een seintje op ${fmtLong(ps)} om te beginnen, en op de verzenddag.`
-    : 'Je krijgt om 9:00 een seintje op de verzenddag.';
+    ? `You'll get a nudge at 9:00 on ${fmtLong(ps)} to start, and on send day.`
+    : 'You\'ll get a nudge at 9:00 on send day.';
   return local.pushOn
     ? `<p class="help">${ICON.bell.replace('<svg', '<svg style="width:16px;height:16px;vertical-align:-3px;margin-right:4px"')}${when}</p>`
-    : `<p class="help">Wil je hier een seintje voor krijgen? <button class="linkbtn" style="padding:0;min-height:0" data-action="tab" data-tab="instellingen">Zet meldingen aan</button></p>`;
+    : `<p class="help">Want a nudge for this? <button class="linkbtn" style="padding:0;min-height:0" data-action="tab" data-tab="instellingen">Turn on notifications</button></p>`;
 }
 
 function pushCardHtml() {
   const s = view.push || {};
   let inner;
   if (!pushSupported()) {
-    inner = `<p class="help">Meldingen werken alleen als je Afterword opent vanaf je beginscherm, niet in een gewoon browservenster.</p>`;
+    inner = `<p class="help">Notifications only work when you open Afterword from your home screen, not in a regular browser window.</p>`;
   } else if (local.pushOn) {
-    inner = `<p class="status-line ok">Meldingen staan aan. Je krijgt om 9:00 een seintje op je begindag en op de verzenddag.</p>
-      <div class="btns"><button class="btn" data-action="push-test">${s.busy ? 'Bezig…' : 'Stuur testmelding'}</button><button class="btn ghost" data-action="push-off">Meldingen uit</button></div>`;
+    inner = `<p class="status-line ok">Notifications are on. You'll get a nudge at 9:00 on your start day and on send day.</p>
+      <div class="btns"><button class="btn" data-action="push-test">${s.busy ? 'Working…' : 'Send test notification'}</button><button class="btn ghost" data-action="push-off">Turn off</button></div>`;
   } else {
-    inner = `<p class="help">Afterword stuurt je dan zelf een seintje, ook als de app dicht is.</p>
-      <div class="field"><label for="push-url">Adres van je Afterword-Worker</label><input id="push-url" class="input" data-bind="local:pushUrl" value="${esc(local.pushUrl || '')}" placeholder="https://afterword-meldingen….workers.dev" autocomplete="off" autocapitalize="off" spellcheck="false" inputmode="url"></div>
-      <div class="btns"><button class="btn" data-action="push-on">${s.busy ? 'Bezig…' : 'Meldingen aan'}</button></div>`;
+    inner = `<p class="help">Afterword sends you a nudge itself, even when the app is closed.</p>
+      <div class="field"><label for="push-url">Your Afterword Worker address</label><input id="push-url" class="input" data-bind="local:pushUrl" value="${esc(local.pushUrl || '')}" placeholder="https://afterword-meldingen….workers.dev" autocomplete="off" autocapitalize="off" spellcheck="false" inputmode="url"></div>
+      <div class="btns"><button class="btn" data-action="push-on">${s.busy ? 'Working…' : 'Turn on notifications'}</button></div>`;
   }
   const msg = s.msg ? `<p class="status-line ${s.err ? 'err' : 'ok'}">${esc(s.msg)}</p>` : '';
-  return `<section class="card"><h3>Meldingen</h3>${inner}${msg}</section>`;
+  return `<section class="card"><h3>Notifications</h3>${inner}${msg}</section>`;
 }
 
 function pushItems() {
   const out = [];
   letters().forEach((n) => {
     if (!n.date || n.status === 'verstuurd') return;
-    const title = n.title || 'je nieuwsbrief';
+    const title = n.title || 'your newsletter';
     const ps = prepStart(n);
     if (ps !== n.date && (n.status === 'idee' || n.status === 'concept')) {
-      out.push({ key: `${n.id}:prep:${ps}`, date: ps, title: 'Afterword', body: `Vandaag beginnen aan "${title}". Verzenden op ${fmtLong(n.date)}.` });
+      out.push({ key: `${n.id}:prep:${ps}`, date: ps, title: 'Afterword', body: `Time to start on "${title}". It goes out on ${fmtLong(n.date)}.` });
     }
-    out.push({ key: `${n.id}:send:${n.date}`, date: n.date, title: 'Afterword', body: `Verzenddag voor "${title}".` });
+    out.push({ key: `${n.id}:send:${n.date}`, date: n.date, title: 'Afterword', body: `Send day for "${title}".` });
   });
   return out;
 }
@@ -617,7 +623,7 @@ async function pushPost(path, body) {
   const res = await fetch(pushBase() + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ id: local.pushId }, body)) });
   let j = {};
   try { j = await res.json(); } catch (e) { /* */ }
-  if (!res.ok || j.ok === false) throw new Error(j.error || ('Worker gaf fout ' + res.status));
+  if (!res.ok || j.ok === false) throw new Error(j.error || ('Worker returned error ' + res.status));
   return j;
 }
 
@@ -631,14 +637,14 @@ async function pushSchedule() {
 function setPush(state) { view.push = state; if (view.tab === 'instellingen' && !view.detail) render(); }
 
 async function pushOn() {
-  if (!pushBase().startsWith('https://')) { setPush({ err: true, msg: 'Vul eerst het adres van je Worker in (begint met https://).' }); return; }
+  if (!pushBase().startsWith('https://')) { setPush({ err: true, msg: 'Fill in your Worker address first (starts with https://).' }); return; }
   setPush({ busy: true });
   try {
     const perm = await Notification.requestPermission();
-    if (perm !== 'granted') throw new Error('Je iPhone gaf geen toestemming. Kijk bij Instellingen → Meldingen → Afterword.');
+    if (perm !== 'granted') throw new Error('Your iPhone did not allow it. Check Settings → Notifications → Afterword.');
     const keyRes = await fetch(pushBase() + '/key');
     const kj = await keyRes.json();
-    if (!kj.publicKey) throw new Error(kj.error || 'Worker gaf geen sleutel terug.');
+    if (!kj.publicKey) throw new Error(kj.error || 'Worker returned no key.');
     const reg = await navigator.serviceWorker.ready;
     let sub = await reg.pushManager.getSubscription();
     if (sub) await sub.unsubscribe();
@@ -649,23 +655,23 @@ async function pushOn() {
     await pushPost('/subscribe', { subscription: sub.toJSON() });
     local.pushOn = true; saveLocal();
     await pushSchedule();
-    setPush({ msg: 'Gelukt. Stuur gerust een testmelding.' });
+    setPush({ msg: 'Done. Feel free to send a test notification.' });
   } catch (e) {
-    setPush({ err: true, msg: 'Aanzetten lukte niet: ' + (e.message || e) });
+    setPush({ err: true, msg: 'Could not turn on: ' + (e.message || e) });
   }
 }
 
 async function pushTest() {
   setPush({ busy: true });
-  try { await pushPost('/test', {}); setPush({ msg: 'Testmelding verstuurd. Hij komt binnen een paar tellen.' }); }
-  catch (e) { setPush({ err: true, msg: 'Testmelding lukte niet: ' + (e.message || e) }); }
+  try { await pushPost('/test', {}); setPush({ msg: 'Test sent. It should arrive in a few seconds.' }); }
+  catch (e) { setPush({ err: true, msg: 'Test failed: ' + (e.message || e) }); }
 }
 
 async function pushOff() {
   try { await pushPost('/unsubscribe', {}); } catch (e) { /* */ }
   try { const reg = await navigator.serviceWorker.ready; const sub = await reg.pushManager.getSubscription(); if (sub) await sub.unsubscribe(); } catch (e) { /* */ }
   local.pushOn = false; saveLocal();
-  setPush({ msg: 'Meldingen staan uit.' });
+  setPush({ msg: 'Notifications are off.' });
 }
 
 /* ---------- Gebeurtenissen ---------- */
@@ -693,14 +699,14 @@ document.addEventListener('click', (e) => {
     case 'delete-nl': {
       const n = findNl(id); n.deleted = true; touch(n);
       ideas().filter((i) => i.newsletterId === id).forEach((i) => { i.newsletterId = null; touch(i); });
-      save(); view.confirm = null; view.detail = null; view.tab = view.from || 'planning'; render(); toast('Verwijderd'); break;
+      save(); view.confirm = null; view.detail = null; view.tab = view.from || 'planning'; render(); toast('Deleted'); break;
     }
     case 'new-type': view.newIdeaType = view.newIdeaType === el.dataset.type ? null : el.dataset.type; render(); break;
     case 'add-idea': {
       const ta = $('#new-idea'); const text = (ta?.value || '').trim();
-      if (!text) { toast('Typ eerst je idee'); ta?.focus(); break; }
+      if (!text) { toast('Type your idea first'); ta?.focus(); break; }
       data.ideas.push({ id: uid(), text, type: view.newIdeaType || null, newsletterId: null, createdAt: now(), updatedAt: now(), deleted: false });
-      view.newIdeaType = null; view.newIdeaText = ''; save(); render(); toast('Idee bewaard'); break;
+      view.newIdeaType = null; view.newIdeaText = ''; save(); render(); toast('Idea saved'); break;
     }
     case 'surprise': surprise(); break;
     case 'filter': view.ideaType = el.dataset.type || null; render(); break;
@@ -711,7 +717,7 @@ document.addEventListener('click', (e) => {
     case 'export': exportBackup(); break;
     case 'dbx-start': dbxStart(); break;
     case 'dbx-finish': dbxFinish(); break;
-    case 'dbx-disconnect': ['dbxRefresh', 'dbxAccess', 'dbxExpires', 'lastSync'].forEach((k) => delete local[k]); saveLocal(); view.sync = { state: 'idle', msg: '' }; render(); toast('Dropbox ontkoppeld'); break;
+    case 'dbx-disconnect': ['dbxRefresh', 'dbxAccess', 'dbxExpires', 'lastSync'].forEach((k) => delete local[k]); saveLocal(); view.sync = { state: 'idle', msg: '' }; render(); toast('Dropbox disconnected'); break;
     case 'sync-now': syncNow(); break;
     case 'push-on': pushOn(); break;
     case 'push-test': pushTest(); break;
@@ -741,7 +747,7 @@ document.addEventListener('change', (e) => {
   if (!c) return;
   const [kind, a, f] = c.split(':');
   if (kind === 'nl') { const n = findNl(a); n[f] = el.value; touch(n); save(); render(); }
-  else if (kind === 'idea') { const i = findIdea(a); i[f] = el.value || null; touch(i); save(); render(); if (el.value) toast('Verplaatst'); }
+  else if (kind === 'idea') { const i = findIdea(a); i[f] = el.value || null; touch(i); save(); render(); if (el.value) toast('Moved'); }
   else if (kind === 'style') { data.style[a] = el.value; touch(data.style); save(); render(); }
   else if (kind === 'view') { view[a] = el.value; render(); }
 });
