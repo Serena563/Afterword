@@ -1,5 +1,5 @@
 /* Afterword service worker */
-const CACHE = 'afterword-2026-12-09a';
+const CACHE = 'afterword-2026-12-09b';
 const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'manifest.json', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', (e) => {

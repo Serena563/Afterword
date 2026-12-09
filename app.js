@@ -1,8 +1,8 @@
 /* Afterword — nieuwsbriefplanner voor Serena Nova
-   Versie 2026-12-09a */
+   Versie 2026-12-09b */
 'use strict';
 
-const VERSION = '2026-12-09a';
+const VERSION = '2026-12-09b';
 const DATA_KEY = 'afterword-data-v1';
 const LOCAL_KEY = 'afterword-local-v1';
 const DBX_FILE = '/afterword.json';
@@ -254,7 +254,11 @@ function detailScreen(n) {
         <div class="field"><span class="label">Voorbereiden</span><div class="stepper"><button class="iconbtn" data-action="prep" data-dir="-1" data-id="${n.id}" aria-label="Een dag minder">−</button><span class="val">${n.prepDays} ${Number(n.prepDays) === 1 ? 'dag' : 'dagen'}</span><button class="iconbtn" data-action="prep" data-dir="1" data-id="${n.id}" aria-label="Een dag meer">+</button></div></div>
       </div>
       ${n.date ? `<p class="help">Beginnen op ${fmtLong(ps)}, verzenden op ${fmtLong(n.date)}.</p>
-        <div class="btns"><button class="btn ghost" data-action="ics" data-id="${n.id}">${ICON.bell}Zet herinneringen in je agenda</button></div>` : '<p class="help">Kies een datum, dan kun je herinneringen in je agenda zetten.</p>'}
+        <div class="field"><span class="label">In je Google Agenda zetten</span><div class="btns">
+          ${ps !== n.date ? `<a class="btn ghost" href="${gcalUrl(n, 'prep')}" target="_blank" rel="noopener">${ICON.bell}Begindag</a>` : ''}
+          <a class="btn ghost" href="${gcalUrl(n, 'send')}" target="_blank" rel="noopener">${ICON.bell}Verzenddag</a></div>
+          <p class="help">Elke knop opent Google Agenda met de afspraak al ingevuld, om 9:00. Tik daar op Opslaan. Verander je later de datum, pas de afspraak dan ook in je agenda aan.</p>
+          <div><button class="linkbtn" data-action="ics" data-id="${n.id}">Of als agendabestand (.ics)</button></div></div>` : '<p class="help">Kies een datum, dan kun je herinneringen in je agenda zetten.</p>'}
 
       <hr class="sep">
       <div class="field"><label for="f-subject">Onderwerpregel</label><input id="f-subject" class="input" data-bind="nl:${n.id}:subject" value="${esc(n.subject)}" autocomplete="off"></div>
@@ -436,7 +440,27 @@ function icsText(n) {
   return lines.join('\r\n');
 }
 
-function downloadIcs(n) {
+function gcalUrl(n, key) {
+  const day = key === 'prep' ? prepStart(n) : n.date;
+  const d = day.replace(/-/g, '');
+  const title = n.title || 'nieuwsbrief';
+  const text = key === 'prep' ? `Begin aan nieuwsbrief: ${title}` : `Nieuwsbrief versturen: ${title}`;
+  const details = key === 'prep' ? `Verzenden op ${fmtLong(n.date)}. (Afterword)` : 'Vandaag gaat hij de deur uit. (Afterword)';
+  const q = new URLSearchParams({ action: 'TEMPLATE', text, dates: `${d}T090000/${d}T093000`, ctz: 'Europe/Amsterdam', details });
+  return 'https://calendar.google.com/calendar/render?' + q.toString();
+}
+
+async function downloadIcs(n) {
+  const ics = icsText(n);
+  const name = `afterword-${(n.title || 'nieuwsbrief').toLowerCase().replace(/[^a-z0-9]+/g, '-')}.ics`;
+  try {
+    const file = new File([ics], name, { type: 'text/calendar' });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file] }); return; }
+  } catch (e) { if (e && e.name === 'AbortError') return; }
+  return downloadIcsOld(n);
+}
+
+function downloadIcsOld(n) {
   const ics = icsText(n);
   const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   if (isIOS) {
